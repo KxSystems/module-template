@@ -1,0 +1,35 @@
+context:
+  version: ${{ env.get("PKG_VERSION", default="0.0.0") }}
+
+package:
+  name: q-kx-module-template
+  version: ${{ version }}
+
+source:
+  path: ..
+  filter:
+    exclude:
+      - recipe/**
+
+build:
+  number: 0
+  script:
+    - mkdir -p $PREFIX/lib/q/mod/kx
+    - make install
+    - cp -r out/kx/myModule $PREFIX/lib/q/mod/kx/
+
+tests:
+  - script:
+    - test -f ${PREFIX}/lib/q/mod/kx/myModule/init.q
+
+about:
+  summary: Template for building a KDB-X module
+  description: |
+    A template repository for creating a new KDB-X module. It provides a
+    starting layout with a q module, a small C library, tests, documentation
+    and a conda recipe, to copy and adapt for your own module.
+  license: Apache-2.0
+  license_file: LICENSE
+  homepage: https://code.kx.com/
+  repository: https://github.com/KxSystems/module-template
+  documentation: https://github.com/KxSystems/module-template/blob/main/docs/reference.md

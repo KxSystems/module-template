@@ -1,0 +1,5 @@
+clib/*.so
+clib/*.dll
+out/
+q.def
+libq.a
