@@ -1,0 +1,142 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install make (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install make -y --no-progress
+
+      - name: Build
+        if: runner.os != 'macOS'
+        shell: bash
+        run: make install
+
+      # Universal-ish build: arm64 and x86_64 libraries side by side
+      - name: Build (macOS arm64 + x86_64)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          arch -arm64 make install
+          rm clib/*.so
+          arch -x86_64 make install
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-${{ matrix.os }}
+          path: out/
+          if-no-files-found: error
+
+  build-micromamba:
+    name: Build micromamba package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: build
+          create-args: >-
+            rattler-build
+          condarc: |
+            channels:
+              - kx
+              - conda-forge
+
+      - name: Build recipe
+        shell: micromamba-shell {0}
+        run: rattler-build build --recipe recipe/recipe.yaml --output-dir recipe/output -c kx -c conda-forge
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: micromamba-package
+          path: recipe/output/
+          if-no-files-found: error
+
+  test-unit:
+    name: Run test.q (${{ matrix.os }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build output
+        uses: actions/download-artifact@v4
+        with:
+          name: module-${{ matrix.os }}
+          path: out/
+
+      - name: Setup kdb-x
+        uses: KxSystems/github-actions/setup-kdb-x@main
+        with:
+          license-b64: ${{ secrets.KDB_LICENSE_B64 }}
+
+      - name: Setup kdb-x module unit-test
+        uses: KxSystems/github-actions/unit-test@main
+
+      - name: Run test.q
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then SEP=";"; else SEP=":"; fi
+          QPATH="${QHOME}/mod${SEP}out${SEP}." q test.q
+
+      - name: Run test.q (macOS x86_64)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: QPATH="${QHOME}/mod:out:." arch -x86_64 q test.q
+
+  test-micromamba:
+    name: Test micromamba
+    needs: build-micromamba
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: micromamba-package
+          path: recipe/output/
+
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: testenv
+          create-args: >-
+            kx::q-kx-unit-test
+          condarc: |
+            channels:
+              - kx
+              - conda-forge
+
+      - name: Install built package
+        shell: micromamba-shell {0}
+        run: micromamba install -y -c "file://${GITHUB_WORKSPACE}/recipe/output" -c kx -c conda-forge q-kx-module-template
+
+      - name: Setup kdb-x
+        uses: KxSystems/github-actions/setup-kdb-x@main
+        with:
+          license-b64: ${{ secrets.KDB_LICENSE_B64 }}
+
+      - name: Run test.q
+        shell: micromamba-shell {0}
+        run: QPATH="${CONDA_PREFIX}/lib/q/mod" q test.q
