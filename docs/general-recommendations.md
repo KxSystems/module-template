@@ -42,7 +42,7 @@ Of course all this depends on the complexity of the library in question. Some li
 
 # Dependencies
 
-You should bear in mind the notes below if writing a module which users 3rd party dependencies
+You should bear in mind the notes below if writing a module which uses 3rd party dependencies.
 
 ## Do not expose the dependencies `Shutdown` function
 
